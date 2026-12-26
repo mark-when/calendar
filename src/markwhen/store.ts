@@ -2,14 +2,57 @@ import { create } from "zustand";
 import { AppState, MarkwhenState, useLpc } from "@markwhen/view-client";
 import { equivalentPaths, EventPath } from "@markwhen/view-client/dist/paths";
 import {
+  COLORS,
   DateRangeIso,
   DateTimeGranularity,
   Eventy,
+  hexToRgb,
+  HUMAN_COLORS,
   isEvent,
   iter,
+  RangeType,
+  Timeline,
 } from "@markwhen/parser";
 import { EventInput } from "@fullcalendar/core";
 import { DateTime } from "luxon";
+
+const colorMapFromMarkwhen = (
+  timeline: Timeline | undefined
+): Record<string, Record<string, string>> => {
+  const map: Record<string, string> = {};
+  if (!timeline?.ranges) {
+    return { default: map };
+  }
+  let colorIndex = 0;
+  for (const r of timeline.ranges) {
+    if (r.type !== RangeType.Tag || !r.content?.tag) {
+      continue;
+    }
+    const tag = r.content.tag as string;
+    if (map[tag]) {
+      continue;
+    }
+    const headerDefinition = timeline.header?.[")" + tag];
+    const tagColorDefinition: string | undefined =
+      (typeof headerDefinition === "string" && headerDefinition) ||
+      (typeof headerDefinition === "object" && headerDefinition?.color) ||
+      undefined;
+    let color: string;
+    if (tagColorDefinition) {
+      const humanColorIndex = HUMAN_COLORS.indexOf(tagColorDefinition);
+      if (humanColorIndex === -1) {
+        const rgb = hexToRgb(tagColorDefinition);
+        color = rgb ?? COLORS[colorIndex++ % COLORS.length];
+      } else {
+        color = COLORS[humanColorIndex];
+      }
+    } else {
+      color = COLORS[colorIndex++ % COLORS.length];
+    }
+    map[tag] = color;
+  }
+  return { default: map };
+};
 
 export const useStore = create<{
   appState: AppState;
@@ -50,94 +93,90 @@ export const useStore = create<{
     return durationMs >= oneDayMs || crossesMidnight;
   };
 
-  const { postRequest } = useLpc({
-    appState(newState) {
-      set((s) => {
-        const colorForEvent = (node: Eventy) => eventColor(newState, node);
-        let events = [] as EventInput[];
-        const transformed = s?.markwhenState?.transformed;
-        if (transformed) {
-          for (const { eventy, path } of iter(transformed)) {
-            if (isEvent(eventy)) {
-              const color = colorForEvent(eventy) || "31, 32, 35";
-              const hovering =
-                newState?.hoveringPath?.join(",") === path.join(",");
-              const detail = newState?.detailPath?.join(",") === path.join(",");
-              const dark = newState?.isDark;
-              const allDay = isAllDay(
-                eventy.dateRangeIso.fromDateTimeIso,
-                eventy.dateRangeIso.toDateTimeIso
-              );
-              events.push({
-                id: path.join(","),
-                start: eventy.dateRangeIso.fromDateTimeIso,
-                end: eventy.dateRangeIso.toDateTimeIso,
-                title: `${eventy.firstLine.restTrimmed}`,
-                backgroundColor: `rgba(${color}, ${
-                  hovering || detail ? 0.95 : 0.8
-                })`,
-                allDay,
-                borderColor:
-                  hovering || detail ? (dark ? "white" : "black") : undefined,
-                dateText: eventy.firstLine.datePart,
-              });
-            }
+  let initialized = false;
+
+  const buildEvents = (
+    mwState: MarkwhenState | undefined,
+    curAppState: AppState | undefined
+  ): EventInput[] => {
+    const built: EventInput[] = [];
+    const transformed = mwState?.transformed ?? mwState?.parsed?.events;
+    if (!transformed) {
+      return built;
+    }
+    for (const { eventy, path } of iter(transformed)) {
+      if (isEvent(eventy)) {
+        const color = eventColor(curAppState, eventy) || "31, 32, 35";
+        const hovering = equivalentPaths(curAppState?.hoveringPath, path);
+        const detail = equivalentPaths(curAppState?.detailPath, path);
+        const dark = curAppState?.isDark;
+        built.push({
+          id: path.join(","),
+          start: eventy.dateRangeIso.fromDateTimeIso,
+          end: eventy.dateRangeIso.toDateTimeIso,
+          title: `${eventy.firstLine.restTrimmed}`,
+          backgroundColor: `rgba(${color}, ${
+            hovering || detail ? 0.95 : 0.8
+          })`,
+          borderColor:
+            hovering || detail
+              ? dark
+                ? "white"
+                : "black"
+              : `rgb(${color})`,
+          allDay: isAllDay(
+            eventy.dateRangeIso.fromDateTimeIso,
+            eventy.dateRangeIso.toDateTimeIso
+          ),
+          dateText: eventy.firstLine.datePart,
+        });
+      }
+    }
+    return built;
+  };
+
+  const { postRequest } = useLpc(
+    {
+      appState(newState) {
+        if (!initialized) {
+          appState = newState;
+          if (markwhenState?.transformed ?? markwhenState?.parsed?.events) {
+            events = buildEvents(markwhenState, newState);
           }
+          return;
         }
-        return {
-          appState: newState,
-          ...(transformed ? { events } : {}),
-        };
-      });
-    },
-    markwhenState: (newState) => {
-      set((oldState) => {
-        let events = [] as EventInput[];
-        const transformed = newState?.transformed;
-        if (transformed) {
-          for (const { eventy, path } of iter(transformed)) {
-            if (isEvent(eventy)) {
-              const color = eventColor(oldState.appState, eventy) ||
-                "31, 32, 35";
-              const hovering = equivalentPaths(
-                oldState.appState?.hoveringPath,
-                path
-              );
-              const detail = equivalentPaths(
-                oldState.appState?.detailPath,
-                path
-              );
-              const dark = oldState.appState?.isDark;
-              events.push({
-                id: path.join(","),
-                start: eventy.dateRangeIso.fromDateTimeIso,
-                end: eventy.dateRangeIso.toDateTimeIso,
-                title: `${eventy.firstLine.restTrimmed}`,
-                backgroundColor: `rgba(${color}, ${
-                  hovering || detail ? 0.95 : 0.8
-                })`,
-                borderColor:
-                  hovering || detail
-                    ? dark
-                      ? "white"
-                      : "black"
-                    : `rgb(${color})`,
-                allDay: isAllDay(
-                  eventy.dateRangeIso.fromDateTimeIso,
-                  eventy.dateRangeIso.toDateTimeIso
-                ),
-                dateText: eventy.firstLine.datePart,
-              });
-            }
-          }
+        set((oldState) => {
+          const currentMarkwhen = oldState?.markwhenState;
+          const transformed =
+            currentMarkwhen?.transformed ?? currentMarkwhen?.parsed?.events;
+          return {
+            appState: newState,
+            ...(transformed
+              ? { events: buildEvents(currentMarkwhen, newState) }
+              : {}),
+          };
+        });
+      },
+      markwhenState: (newState) => {
+        if (!initialized) {
+          markwhenState = newState;
+          events = buildEvents(newState, appState);
+          return;
         }
-        return {
-          events,
+        set((oldState) => ({
+          events: buildEvents(newState, oldState?.appState),
           markwhenState: newState,
-        };
-      });
+        }));
+      },
     },
-  });
+    {
+      initialAppStateFromMarkwhen: (state) => ({
+        colorMap: colorMapFromMarkwhen(state.parsed),
+      }),
+    }
+  );
+
+  initialized = true;
 
   const requestStateUpdate = () => {
     postRequest("appState");
