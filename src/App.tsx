@@ -11,36 +11,39 @@ import {
 } from "@fullcalendar/core";
 import "./App.css";
 import { useEffect, useRef } from "react";
-import { EventPath } from "@markwhen/view-client/dist/paths";
-import { shallow, useShallow } from "zustand/shallow";
+import type { EventPath } from "@markwhen/view-client";
+import { useShallow } from "zustand/shallow";
 import { DateTime } from "luxon";
 
 function App() {
   const [
-    requestStateUpdate,
     setHoveringPath,
     setDetailPath,
     showInEditor,
     newEvent,
+    setJumpToRangeCallback,
   ] = useStore(
-    useShallow((s) => {
-      return [
-        s.requestStateUpdate,
-        s.setHoveringPath,
-        s.setDetailPath,
-        s.showInEditor,
-        s.newEvent,
-      ];
-    })
+    useShallow((s) => [
+      s.setHoveringPath,
+      s.setDetailPath,
+      s.showInEditor,
+      s.newEvent,
+      s.setJumpToRangeCallback,
+    ])
   );
 
-  const dark = useStore((s) => s.appState?.isDark);
+  const dark = useStore((s) => s.isDark);
   const events = useStore((s) => s.events);
+  const calendarRef = useRef<FullCalendar>(null);
 
   useEffect(() => {
-    // We only want an initial update, we do not want to call this on every render
-    requestStateUpdate();
-  }, []);
+    setJumpToRangeCallback((range) => {
+      if (range?.fromDateTimeIso) {
+        calendarRef.current?.getApi().gotoDate(range.fromDateTimeIso);
+      }
+    });
+    return () => setJumpToRangeCallback(undefined);
+  }, [setJumpToRangeCallback]);
 
   const mouseEnter = (e: EventHoveringArg) =>
     setHoveringPath(e.event.id.split(",").map((i) => parseInt(i)));
@@ -74,13 +77,9 @@ function App() {
     return classes;
   };
 
-  const calendarRef = useRef<FullCalendar>(null);
-
   return (
     <div className={`h-full w-full ${dark ? "dark" : ""}`}>
-      <div
-        className={`h-full w-full dark:bg-zinc-800 dark:text-zinc-100 text-zinc-900 bg-white calendar-container`}
-      >
+      <div className="h-full w-full calendar-container">
         <FullCalendar
           ref={calendarRef}
           plugins={[dayGridPlugin, interactionPlugin, timeGridPlugin]}
@@ -101,7 +100,6 @@ function App() {
           eventMouseLeave={mouseLeave}
           eventClick={eventClick}
           eventClassNames={["cursor-pointer"]}
-          // dateClick={dateClick}
           dayCellClassNames={dayCellClassNames}
           selectable={true}
           select={select}

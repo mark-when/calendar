@@ -1,6 +1,13 @@
 import { create } from "zustand";
-import { AppState, MarkwhenState, useLpc } from "@markwhen/view-client";
-import { equivalentPaths, EventPath } from "@markwhen/view-client/dist/paths";
+import {
+  connectViewClient,
+  equivalentPaths,
+  type ColorMap,
+  type DocumentState,
+  type EventPath,
+  type InteractionState,
+  type ViewThemePayload,
+} from "@markwhen/view-client";
 import {
   COLORS,
   DateRangeIso,
@@ -18,7 +25,7 @@ import { DateTime } from "luxon";
 
 const colorMapFromMarkwhen = (
   timeline: Timeline | undefined
-): Record<string, Record<string, string>> => {
+): ColorMap => {
   const map: Record<string, string> = {};
   if (!timeline?.ranges) {
     return { default: map };
@@ -54,39 +61,55 @@ const colorMapFromMarkwhen = (
   return { default: map };
 };
 
-export const useStore = create<{
-  appState: AppState;
-  markwhenState: MarkwhenState;
+const normalizeRgbColor = (raw?: string): string | undefined => {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("#")) {
+    return hexToRgb(trimmed);
+  }
+  if (/^\d+\s*,\s*\d+\s*,\s*\d+$/.test(trimmed)) {
+    return trimmed;
+  }
+  return undefined;
+};
+
+interface CalendarStoreState {
+  theme?: ViewThemePayload;
+  isDark: boolean;
+  document?: DocumentState;
+  interaction: InteractionState;
+  events: EventInput[];
+  jumpToRangeCallback?: (range: DateRangeIso) => void;
+  setJumpToRangeCallback: (cb?: (range: DateRangeIso) => void) => void;
   requestStateUpdate: () => void;
   setHoveringPath: (path?: EventPath) => void;
   setDetailPath: (path?: EventPath) => void;
   showInEditor: (path?: EventPath) => void;
-  newEvent: (dateRange: DateRangeIso, immediate: boolean) => void;
-  events?: EventInput[];
-}>((set) => {
-  let appState: AppState = {
-    isDark: false,
-    colorMap: { default: {} },
-  };
-  let markwhenState: MarkwhenState = {
-    // @ts-ignore
-    parsed: {},
-    transformed: undefined,
-  };
-  let events = [] as EventInput[];
+  newEvent: (
+    dateRange: DateRangeIso,
+    immediate: boolean,
+    granularity?: DateTimeGranularity
+  ) => void;
+}
 
-  const eventColor = (state: AppState | undefined, eventy: Eventy) => {
+export const useStore = create<CalendarStoreState>((set, get) => {
+  let themeState: ViewThemePayload | undefined;
+  let isDarkState = false;
+  let documentState: DocumentState | undefined;
+  let interactionState: InteractionState = {};
+  let events: EventInput[] = [];
+
+  const eventColor = (doc: DocumentState | undefined, eventy: Eventy) => {
     const tags = eventy.tags;
     const source = (eventy as { source?: string })?.source || "default";
     if (!tags?.length) return undefined;
-    return state?.colorMap?.[source]?.[tags[0]];
+    return doc?.colorMap?.[source]?.[tags[0]] ?? doc?.colorMap?.default?.[tags[0]];
   };
 
   const isAllDay = (fromIso: string, toIso: string) => {
     const from = DateTime.fromISO(fromIso);
     const to = DateTime.fromISO(toIso);
     if (!from.isValid || !to.isValid) return false;
-    // Treat events that end exactly at midnight after the start as all-day
     const durationMs = to.toMillis() - from.toMillis();
     const oneDayMs = 24 * 60 * 60 * 1000;
     const crossesMidnight = to.startOf("day").equals(to);
@@ -96,34 +119,48 @@ export const useStore = create<{
   let initialized = false;
 
   const buildEvents = (
-    mwState: MarkwhenState | undefined,
-    curAppState: AppState | undefined
+    doc: DocumentState | undefined,
+    interaction: InteractionState | undefined,
+    dark: boolean
   ): EventInput[] => {
     const built: EventInput[] = [];
-    const transformed = mwState?.transformed ?? mwState?.parsed?.events;
+    const transformed = doc?.transformed ?? doc?.parsed?.events;
     if (!transformed) {
       return built;
     }
     for (const { eventy, path } of iter(transformed)) {
       if (isEvent(eventy)) {
-        const color = eventColor(curAppState, eventy) || "31, 32, 35";
-        const hovering = equivalentPaths(curAppState?.hoveringPath, path);
-        const detail = equivalentPaths(curAppState?.detailPath, path);
-        const dark = curAppState?.isDark;
+        const rawColor = eventColor(doc, eventy);
+        const rgbColor = normalizeRgbColor(rawColor);
+        const hovering = equivalentPaths(interaction?.hoveringPath, path);
+        const detail = equivalentPaths(interaction?.detailPath, path);
+        const active = hovering || detail;
+
+        const backgroundColor = rgbColor
+          ? `rgba(${rgbColor}, ${active ? (dark ? 0.42 : 0.34) : dark ? 0.28 : 0.22})`
+          : rawColor
+            ? rawColor
+            : active
+              ? "var(--mw-accent-muted, var(--mw-fb-accent-muted))"
+              : "var(--mw-accent-subtle, var(--mw-fb-accent-subtle))";
+
+        const borderColor = active
+          ? "var(--mw-text-primary, var(--mw-fb-text-primary))"
+          : rgbColor
+            ? `rgb(${rgbColor})`
+            : rawColor
+              ? rawColor
+              : "var(--mw-accent-border, var(--mw-fb-accent-border))";
+
         built.push({
           id: path.join(","),
           start: eventy.dateRangeIso.fromDateTimeIso,
           end: eventy.dateRangeIso.toDateTimeIso,
           title: `${eventy.firstLine.restTrimmed}`,
-          backgroundColor: `rgba(${color}, ${
-            hovering || detail ? 0.95 : 0.8
-          })`,
-          borderColor:
-            hovering || detail
-              ? dark
-                ? "white"
-                : "black"
-              : `rgb(${color})`,
+          backgroundColor,
+          borderColor,
+          textColor:
+            "var(--mw-calendar-event-text, var(--mw-text-primary, var(--mw-fb-calendar-event-text)))",
           allDay: isAllDay(
             eventy.dateRangeIso.fromDateTimeIso,
             eventy.dateRangeIso.toDateTimeIso
@@ -135,43 +172,74 @@ export const useStore = create<{
     return built;
   };
 
-  const { postRequest } = useLpc(
+  const client = connectViewClient(
     {
-      appState(newState) {
+      theme(newTheme) {
+        const nextDark = Boolean(newTheme.isDark);
         if (!initialized) {
-          appState = newState;
-          if (markwhenState?.transformed ?? markwhenState?.parsed?.events) {
-            events = buildEvents(markwhenState, newState);
+          themeState = newTheme;
+          isDarkState = nextDark;
+          if (documentState) {
+            events = buildEvents(documentState, interactionState, nextDark);
           }
           return;
         }
-        set((oldState) => {
-          const currentMarkwhen = oldState?.markwhenState;
-          const transformed =
-            currentMarkwhen?.transformed ?? currentMarkwhen?.parsed?.events;
-          return {
-            appState: newState,
-            ...(transformed
-              ? { events: buildEvents(currentMarkwhen, newState) }
-              : {}),
-          };
-        });
+        set((oldState) => ({
+          theme: newTheme,
+          isDark: nextDark,
+          ...(oldState.document
+            ? {
+                events: buildEvents(
+                  oldState.document,
+                  oldState.interaction,
+                  nextDark
+                ),
+              }
+            : {}),
+        }));
       },
-      markwhenState: (newState) => {
+      document(newDoc) {
         if (!initialized) {
-          markwhenState = newState;
-          events = buildEvents(newState, appState);
+          documentState = newDoc;
+          events = buildEvents(newDoc, interactionState, isDarkState);
           return;
         }
         set((oldState) => ({
-          events: buildEvents(newState, oldState?.appState),
-          markwhenState: newState,
+          document: newDoc,
+          events: buildEvents(newDoc, oldState.interaction, oldState.isDark),
         }));
+      },
+      interaction(newInteraction) {
+        if (!initialized) {
+          interactionState = newInteraction;
+          if (documentState) {
+            events = buildEvents(documentState, newInteraction, isDarkState);
+          }
+          return;
+        }
+        set((oldState) => ({
+          interaction: newInteraction,
+          ...(oldState.document
+            ? {
+                events: buildEvents(
+                  oldState.document,
+                  newInteraction,
+                  oldState.isDark
+                ),
+              }
+            : {}),
+        }));
+      },
+      jumpToRange({ dateRangeIso }) {
+        if (initialized) {
+          get().jumpToRangeCallback?.(dateRangeIso);
+        }
       },
     },
     {
-      initialAppStateFromMarkwhen: (state) => ({
-        colorMap: colorMapFromMarkwhen(state.parsed),
+      autoApplyTheme: true,
+      initialDocumentFromStatic: (doc) => ({
+        colorMap: colorMapFromMarkwhen(doc.parsed),
       }),
     }
   );
@@ -179,87 +247,97 @@ export const useStore = create<{
   initialized = true;
 
   const requestStateUpdate = () => {
-    postRequest("appState");
-    postRequest("markwhenState");
+    void client
+      .request("getTheme")
+      .then((t) => {
+        if (t) {
+          const nextTheme = t as ViewThemePayload;
+          const nextDark = Boolean(nextTheme.isDark);
+          set((oldState) => ({
+            theme: nextTheme,
+            isDark: nextDark,
+            ...(oldState.document
+              ? {
+                  events: buildEvents(
+                    oldState.document,
+                    oldState.interaction,
+                    nextDark
+                  ),
+                }
+              : {}),
+          }));
+        }
+      })
+      .catch(() => {});
+    void client
+      .request("getDocument")
+      .then((d) => {
+        if (d) {
+          const nextDoc = d as DocumentState;
+          set((oldState) => ({
+            document: nextDoc,
+            events: buildEvents(nextDoc, oldState.interaction, oldState.isDark),
+          }));
+        }
+      })
+      .catch(() => {});
+    void client
+      .request("getInteraction")
+      .then((i) => {
+        if (i) {
+          const nextInteraction = i as InteractionState;
+          set((oldState) => ({
+            interaction: nextInteraction,
+            ...(oldState.document
+              ? {
+                  events: buildEvents(
+                    oldState.document,
+                    nextInteraction,
+                    oldState.isDark
+                  ),
+                }
+              : {}),
+          }));
+        }
+      })
+      .catch(() => {});
   };
+
   const setHoveringPath = (path?: EventPath) =>
-    postRequest("setHoveringPath", path);
+    client.sendEvent("setHoveringPath", path);
   const setDetailPath = (path?: EventPath) =>
-    postRequest("setDetailPath", path);
-  const showInEditor = (path?: EventPath) => postRequest("showInEditor", path);
+    client.sendEvent("setDetailPath", path);
+  const showInEditor = (path?: EventPath) => {
+    if (path) {
+      void client.request("showInEditor", path).catch(() => {});
+    }
+  };
   const newEvent = (
     range: DateRangeIso,
     immediate: boolean,
     granularity?: DateTimeGranularity
-  ) =>
-    postRequest("newEvent", {
-      dateRangeIso: range,
-      granularity,
-      immediate,
-    });
+  ) => {
+    void client
+      .request("newEvent", {
+        dateRangeIso: range,
+        granularity,
+        immediate,
+      })
+      .catch(() => {});
+  };
 
   return {
+    theme: themeState,
+    isDark: isDarkState,
+    document: documentState,
+    interaction: interactionState,
+    events,
+    jumpToRangeCallback: undefined,
+    setJumpToRangeCallback: (cb) => set({ jumpToRangeCallback: cb }),
     requestStateUpdate,
     setHoveringPath,
     setDetailPath,
     showInEditor,
     newEvent,
-    appState,
-    markwhenState,
-    events,
   };
 });
-
-// const useStore = create<State & Actions & Events>((set) => {
-//   const stateAndTransformedEvents = {
-//     transformedEvents: []
-//   } as State & Events;
-
-//   const { postRequest } = useLpc({
-//     state: (newState) => {
-//       set(
-//         produce(stateAndTransformedEvents, (s) => {
-//           const eventColor = (node: SomeNode) => {
-//             const ourTags = isEventNode(node)
-//               ? eventy.eventDescription.tags
-//               : node.tags;
-//             return ourTags
-//               ? newState.markwhen?.page?.parsed?.tags[ourTags[0]]
-//               : undefined;
-//           };
-
-//           let events = [] as EventInput[];
-//           const transformed = newState.markwhen?.page?.transformed;
-//           if (transformed) {
-//             for (const { node, path } of iterate(transformed)) {
-//               if (isEventNode(node)) {
-//                 const color = eventColor(node) || "31, 32, 35";
-//                 const hovering = eqPath(
-//                   newState.app?.hoveringPath?.pageFiltered?.path,
-//                   path
-//                 );
-//                 const detail = eqPath(newState.app?.detailPath?.path, path);
-//                 const dark = newState.app?.isDark;
-//                 events.push({
-//                   id: path.join(","),
-//                   start: eventy.dateRangeIso.fromDateTimeIso,
-//                   end: eventy.dateRangeIso.toDateTimeIso,
-//                   title: `${eventy.eventDescription.eventDescription}`,
-//                   // backgroundColor: `rgba(${color}, ${
-//                   //   hovering || detail ? 0.95 : 0.8
-//                   // })`,
-//                   // borderColor:
-//                   //   hovering || detail
-//                   //     ? dark
-//                   //       ? "white"
-//                   //       : "black"
-//                   //     : `rgb(${color})`,
-//                   dateText: eventy.dateText,
-//                 });
-//               }
-//             }
-//           }
-//           return { ...newState, transformedEvents: events };
-//         })
-//       );
-//     },

@@ -2,52 +2,220 @@
 @tailwind components;
 @tailwind utilities;
 
-:root, body, #root {
+:root,
+body,
+#root {
   width: 100%;
   height: 100%;
   padding: 0;
   margin: 0;
+  background-color: var(--mw-calendar-bg, var(--mw-bg-primary, #ffffff));
+  color: var(--mw-text-primary, #18181b);
 }
 
-:root {
-  --fc-border-color: rgba(155, 155, 155, 0.1) !important;
-  --fc-today-bg-color: rgb(255 255 255 / 0%) !important;  
+:root.dark,
+:root.dark body,
+:root.dark #root {
+  background-color: var(--mw-calendar-bg, var(--mw-bg-primary, #27272a));
+  color: var(--mw-text-primary, #f4f4f5);
 }
 
+/* Default Light fallbacks (matching Meridiem Default Light) */
 .calendar-container {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
+  --mw-fb-bg-primary: #ffffff;
+  --mw-fb-bg-secondary: #f4f4f5;
+  --mw-fb-bg-elevated: #fafafa;
+  --mw-fb-bg-hover: #e4e4e7;
+  --mw-fb-bg-active: #d4d4d8;
+  --mw-fb-border-default: #e4e4e7;
+  --mw-fb-border-strong: #d4d4d8;
+  --mw-fb-text-primary: #18181b;
+  --mw-fb-text-secondary: #3f3f46;
+  --mw-fb-text-muted: #71717a;
+  --mw-fb-text-on-accent: #ffffff;
+  --mw-fb-accent: #467445;
+  --mw-fb-accent-hover: #375a37;
+  --mw-fb-accent-subtle: #e8f1e7;
+  --mw-fb-accent-muted: #cfe3cf;
+  --mw-fb-accent-border: #a9cca9;
+  --mw-fb-calendar-bg: #ffffff;
+  --mw-fb-calendar-grid-border: #e4e4e7;
+  --mw-fb-calendar-today-bg: #f4f9f4;
+  --mw-fb-calendar-header-bg: #fafafa;
+  --mw-fb-calendar-event-text: #18181b;
+
+  /* FullCalendar CSS variables bound to --mw-* and --mw-calendar-* tokens */
+  --fc-page-bg-color: var(
+    --mw-calendar-bg,
+    var(--mw-bg-primary, var(--mw-fb-calendar-bg))
+  );
+  --fc-neutral-bg-color: var(
+    --mw-calendar-header-bg,
+    var(--mw-bg-secondary, var(--mw-fb-calendar-header-bg))
+  );
+  --fc-neutral-text-color: var(--mw-text-muted, var(--mw-fb-text-muted));
+  --fc-border-color: var(
+    --mw-calendar-grid-border,
+    var(--mw-border-default, var(--mw-fb-calendar-grid-border))
+  );
+  --fc-today-bg-color: var(
+    --mw-calendar-today-bg,
+    var(--mw-accent-subtle, var(--mw-fb-calendar-today-bg))
+  );
+  --fc-highlight-color: var(
+    --mw-accent-subtle,
+    var(--mw-fb-accent-subtle)
+  );
+  --fc-now-indicator-color: var(--mw-accent, var(--mw-fb-accent));
+  --fc-button-text-color: var(--mw-text-primary, var(--mw-fb-text-primary));
+  --fc-button-bg-color: var(--mw-bg-elevated, var(--mw-fb-bg-elevated));
+  --fc-button-border-color: var(
+    --mw-border-default,
+    var(--mw-fb-border-default)
+  );
+  --fc-button-hover-bg-color: var(--mw-bg-hover, var(--mw-fb-bg-hover));
+  --fc-button-hover-border-color: var(
+    --mw-border-strong,
+    var(--mw-fb-border-strong)
+  );
+  --fc-button-active-bg-color: var(--mw-accent, var(--mw-fb-accent));
+  --fc-button-active-border-color: var(
+    --mw-accent-hover,
+    var(--mw-fb-accent-hover)
+  );
+  --fc-event-bg-color: var(--mw-accent-subtle, var(--mw-fb-accent-subtle));
+  --fc-event-border-color: var(--mw-accent-border, var(--mw-fb-accent-border));
+  --fc-event-text-color: var(
+    --mw-calendar-event-text,
+    var(--mw-text-primary, var(--mw-fb-calendar-event-text))
+  );
+  --fc-list-event-hover-bg-color: var(--mw-bg-hover, var(--mw-fb-bg-hover));
+
+  background-color: var(--fc-page-bg-color);
+  color: var(--mw-text-primary, var(--mw-fb-text-primary));
+  font-family: var(
+    --mw-font-ui,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif
+  );
+}
+
+/* Default Dark fallbacks (matching Meridiem Default Dark) */
+.dark .calendar-container,
+:root.dark .calendar-container {
+  --mw-fb-bg-primary: #18181b;
+  --mw-fb-bg-secondary: #121215;
+  --mw-fb-bg-elevated: #27272a;
+  --mw-fb-bg-hover: #3f3f46;
+  --mw-fb-bg-active: #52525b;
+  --mw-fb-border-default: #3f3f46;
+  --mw-fb-border-strong: #52525b;
+  --mw-fb-text-primary: #f4f4f5;
+  --mw-fb-text-secondary: #d4d4d8;
+  --mw-fb-text-muted: #a1a1aa;
+  --mw-fb-text-on-accent: #ffffff;
+  --mw-fb-accent: #598f58;
+  --mw-fb-accent-hover: #7cad7b;
+  --mw-fb-accent-subtle: #293e29;
+  --mw-fb-accent-muted: #304b30;
+  --mw-fb-accent-border: #467445;
+  --mw-fb-calendar-bg: #27272a;
+  --mw-fb-calendar-grid-border: #3f3f46;
+  --mw-fb-calendar-today-bg: rgba(89, 143, 88, 0.18);
+  --mw-fb-calendar-header-bg: #18181b;
+  --mw-fb-calendar-event-text: #f4f4f5;
 }
 
 .fc .fc-header-toolbar.fc-toolbar {
   @apply p-2 m-0 text-xs;
+  background-color: var(
+    --mw-calendar-header-bg,
+    var(--mw-bg-secondary, var(--mw-fb-calendar-header-bg))
+  );
+  border-bottom: 1px solid var(--fc-border-color);
+  color: var(--mw-text-primary, var(--mw-fb-text-primary));
+}
+
+.fc .fc-col-header-cell {
+  background-color: var(
+    --mw-calendar-header-bg,
+    var(--mw-bg-secondary, var(--mw-fb-calendar-header-bg))
+  );
+  color: var(--mw-text-secondary, var(--mw-fb-text-secondary));
+}
+
+.fc .fc-daygrid-day-number {
+  color: var(--mw-text-secondary, var(--mw-fb-text-secondary));
 }
 
 .firstDayOfMonth {
-  @apply border-l-2 border-l-zinc-400 !important;
+  border-left-width: 2px !important;
+  border-left-color: var(
+    --mw-border-strong,
+    var(--mw-fb-border-strong)
+  ) !important;
 }
 
 .firstWeekOfMonth {
-  @apply border-t-2 border-t-zinc-400 !important
+  border-top-width: 2px !important;
+  border-top-color: var(
+    --mw-border-strong,
+    var(--mw-fb-border-strong)
+  ) !important;
 }
 
 .fc-button {
   text-transform: capitalize !important;
 }
 
-.fc-today-button {
-  @apply bg-indigo-700 !important;
+.fc .fc-button-primary:not(:disabled).fc-button-active,
+.fc .fc-button-primary:not(:disabled):active {
+  color: var(--mw-text-on-accent, var(--mw-fb-text-on-accent));
 }
 
-.fc-day-sat, .fc-day-sun {
-  @apply bg-zinc-100 dark:bg-zinc-700 !important;
+.fc-today-button {
+  background-color: var(--mw-accent, var(--mw-fb-accent)) !important;
+  border-color: var(--mw-accent, var(--mw-fb-accent)) !important;
+  color: var(--mw-text-on-accent, var(--mw-fb-text-on-accent)) !important;
+}
+
+.fc-today-button:hover:not(:disabled) {
+  background-color: var(
+    --mw-accent-hover,
+    var(--mw-fb-accent-hover)
+  ) !important;
+  border-color: var(--mw-accent-hover, var(--mw-fb-accent-hover)) !important;
+}
+
+.fc-day-sat,
+.fc-day-sun {
+  background-color: var(
+    --mw-bg-secondary,
+    var(--mw-fb-bg-secondary)
+  ) !important;
 }
 
 .fc-day-today .fc-daygrid-day-top {
-  @apply bg-indigo-500 text-slate-100 !important;
+  background-color: var(--mw-accent, var(--mw-fb-accent)) !important;
+  color: var(--mw-text-on-accent, var(--mw-fb-text-on-accent)) !important;
+}
+
+.fc-day-today .fc-daygrid-day-top .fc-daygrid-day-number {
+  color: var(--mw-text-on-accent, var(--mw-fb-text-on-accent)) !important;
 }
 
 .fc-col-header-cell.fc-day-today {
-  @apply bg-indigo-500 text-slate-100 !important;
+  background-color: var(--mw-accent, var(--mw-fb-accent)) !important;
+  color: var(--mw-text-on-accent, var(--mw-fb-text-on-accent)) !important;
+}
 
+.fc-event {
+  color: var(
+    --mw-calendar-event-text,
+    var(--mw-text-primary, var(--mw-fb-calendar-event-text))
+  );
 }
